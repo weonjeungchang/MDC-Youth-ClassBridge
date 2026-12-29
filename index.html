@@ -54,6 +54,7 @@
 
   .cta { width: 100%; margin-top: 12px; }
   .title { font-size: 19px; font-weight: 700; letter-spacing: -.02em; margin: 30px 0 10px; }
+  .hint { margin: -6px 0 10px; }
   .page { font-size: 25px; font-weight: 800; letter-spacing: -.03em; margin: 22px 0 14px; }
   .empty { padding: 22px 16px; border: 1.5px dashed #c6d0ca; border-radius: 14px; color: var(--muted); text-align: center; font-size: 15px; }
 
@@ -73,7 +74,6 @@
   .CANCELLED .swap b { font-weight: 500; color: var(--muted); }
   .note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 14.5px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .merge .actions .primary { flex: 1 0 100%; }
 
   /* 버튼과 입력 */
   button, input, select { font: inherit; letter-spacing: inherit; }
@@ -130,7 +130,6 @@
     .turn { padding: 20px; } .turn .now { font-size: 31px; } .turns { gap: 14px; }
     .turn ol { display: flex; flex-wrap: wrap; gap: 4px 18px; }
     .filters { grid-template-columns: repeat(4, 1fr); } .filters.two { grid-template-columns: 1fr 1fr; }
-    .merge .actions .primary { flex: 0 0 120px; }
     #toast { bottom: 28px; }
     dialog { width: 440px; margin: auto; border-radius: 20px; padding: 24px; }
   }
@@ -192,7 +191,11 @@
   function loadBoard() {
     try {
       var saved = JSON.parse(localStorage.getItem('board-v1'));
-      if (saved) saved.today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      if (saved) {
+        var now = new Date(Date.now() + 9 * 3600000).toISOString();
+        saved.today = now.slice(0, 10); saved.closed = now.slice(11, 16) >= '12:30';
+        saved.scheduled = saved.scheduled.filter(function (m) { return m.date > saved.today || (m.date === saved.today && !saved.closed); });
+      }
       return saved;
     } catch (e) { return null; }
   }
@@ -245,10 +248,10 @@
     var week = weekText(d);
     return week ? week + ' (' + dotDate(d) + ')' : dotDate(d);
   }
-  // 오늘이 일요일이면 오늘부터, 아니면 다음 일요일부터 1년치.
+  // 다음 일요일부터 1년치. 오늘이 일요일이면 자동 완료 시각(12:30) 전까지 오늘도 포함한다.
   function upcomingSundays() {
     var d = new Date(board.today + 'T00:00:00Z'), list = [];
-    d.setUTCDate(d.getUTCDate() + (7 - d.getUTCDay()) % 7);
+    d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7 || (board.closed ? 7 : 0)));
     for (var i = 0; i < 52; i++) {
       list.push(d.toISOString().slice(0, 10));
       d.setUTCDate(d.getUTCDate() + 7);
@@ -294,11 +297,8 @@
   // ---------- 홈 ----------
   function home() {
     var sunday = upcomingSundays()[0];
-    var onSunday = function (m) { return m.date === sunday; };
-    var left = board.scheduled.filter(onSunday).length, done = board.recent.filter(onSunday).length;
-    var state = left && done ? '합반 ' + done + '건을 완료했고 ' + left + '건이 남았습니다'
-      : done ? '합반 ' + done + '건을 완료했습니다'
-      : left ? '합반이 ' + left + '건 있습니다' : '등록된 합반이 없습니다';
+    var count = board.scheduled.filter(function (m) { return m.date === sunday; }).length;
+    var state = count ? '합반이 ' + count + '건 있습니다' : '등록된 합반이 없습니다';
     show(
       h('section', { class: 'hero' }, h('div', { class: 'wrap' },
         h('p', { class: 'label' }, (sunday === board.today ? '오늘 주일' : '다가오는 주일') + ', ' + weekText(sunday)),
@@ -312,6 +312,7 @@
         })),
         h('button', { class: 'btn primary cta', onclick: function () { go('new'); } }, '불참 등록하기'),
         h('h2', { class: 'title' }, '예정된 합반'),
+        h('p', { class: 'muted hint' }, '당일 12시 30분에 자동으로 완료됩니다.'),
         board.scheduled.length ? board.scheduled.map(mergeCard) : empty('예정된 합반이 없습니다.'),
         h('h2', { class: 'title' }, '최근 완료'),
         board.recent.length ? board.recent.map(mergeCard) : empty('완료한 합반이 여기에 표시됩니다.'))
@@ -325,21 +326,17 @@
       h('div', { class: 'to' }, h('small', {}, '담당'), h('b', {}, person(m.assignee))));
   }
   function mergeCard(m) {
-    var open = m.status === 'SCHEDULED', future = m.date > board.today, late = open && m.date < board.today;
+    var open = m.status === 'SCHEDULED';
     return h('article', { class: 'merge ' + m.status + ' ' + m.groupId },
       h('div', { class: 'line' }, h('p', { class: 'day' }, h('span', { class: 'group' }, m.groupLabel), h('br'), dateText(m.date)),
-        h('p', { class: 'status' }, late ? '완료 처리 필요' : STATUS[m.status])),
+        h('p', { class: 'status' }, STATUS[m.status])),
       swap(m),
       m.needsReview && h('p', { class: 'note' }, '순번이 바뀌었습니다. 담당자를 다시 확인하세요.' + (m.options.length ? ' 현재 추천은 ' + m.options[0].name + '입니다.' : '')),
       open && h('div', { class: 'actions' },
-        !future && h('button', { class: 'btn primary', onclick: function () {
-          confirmChange('합반 완료', m, '담당 교사가 순번 맨 뒤로 이동합니다.', '완료하기', 'completeMerge');
-        } }, '완료'),
         h('button', { class: 'btn', onclick: function () { reassign(m); } }, '담당 변경'),
         h('button', { class: 'btn quiet', onclick: function () {
           confirmChange('합반 취소', m, '순번은 바뀌지 않습니다.', '합반 취소하기', 'cancelMerge');
-        } }, '합반 취소')),
-      open && future && h('p', { class: 'muted', style: 'margin-top:8px' }, '당일부터 완료할 수 있습니다.'));
+        } }, '합반 취소')));
   }
 
   function confirmChange(title, m, note, button, fn) {
