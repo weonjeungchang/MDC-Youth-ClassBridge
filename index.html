@@ -202,10 +202,10 @@
     if (new Date(d + 'T00:00:00Z').getUTCDay() !== 0) return '';
     return p[1] + '월 ' + ['첫째', '둘째', '셋째', '넷째', '다섯째'][Math.ceil(p[2] / 7) - 1] + ' 주';
   }
+  function dotDate(d) { return d.replace(/-/g, '.'); }
   function dateText(d) {
-    var p = d.split('-').map(Number), week = weekText(d);
-    var year = p[0] === Number(board.today.slice(0, 4)) ? '' : p[0] + '년 ';
-    return year + (week ? week + ' (' + p[2] + '일)' : p[1] + '월 ' + p[2] + '일');
+    var week = weekText(d);
+    return week ? week + ' (' + dotDate(d) + ')' : dotDate(d);
   }
   // 오늘이 일요일이면 오늘부터, 아니면 다음 일요일부터 1년치.
   function upcomingSundays() {
@@ -263,7 +263,7 @@
     show(
       h('section', { class: 'hero' }, h('div', { class: 'wrap' },
         h('p', { class: 'label' }, (sunday === board.today ? '오늘 주일' : '다가오는 주일') + ', ' + weekText(sunday)),
-        h('p', { class: 'date' }, Number(sunday.slice(5, 7)) + '월 ' + Number(sunday.slice(8)) + '일'),
+        h('p', { class: 'date' }, dotDate(sunday)),
         h('p', { class: 'state' }, count ? '합반이 ' + count + '건 있습니다' : '등록된 합반이 없습니다'))),
       h('div', { class: 'wrap' },
         h('section', { class: 'turns', 'aria-label': '다음 담당 순서' }, board.groups.map(function (g) {
@@ -288,7 +288,7 @@
   function mergeCard(m) {
     var open = m.status === 'SCHEDULED', future = m.date > board.today, late = open && m.date < board.today;
     return h('article', { class: 'merge ' + m.status + ' ' + m.groupId },
-      h('div', { class: 'line' }, h('p', { class: 'day' }, dateText(m.date) + ' ', h('span', { class: 'group' }, m.groupLabel)),
+      h('div', { class: 'line' }, h('p', { class: 'day' }, h('span', { class: 'group' }, m.groupLabel), h('br'), dateText(m.date)),
         h('p', { class: 'status' }, late ? '완료 처리 필요' : STATUS[m.status])),
       swap(m),
       m.needsReview && h('p', { class: 'note' }, '순번이 바뀌었습니다. 담당자를 다시 확인하세요.' + (m.options.length ? ' 현재 추천은 ' + m.options[0].name + '입니다.' : '')),
@@ -341,7 +341,7 @@
 
     function drawDays() {
       days.replaceChildren.apply(days, sundays.slice(0, 4).map(function (d) {
-        return tile(weekText(d), Number(d.slice(8)) + '일', d === date, false, function () { date = d; later.value = ''; drawDays(); preview(); });
+        return tile(weekText(d), dotDate(d), d === date, false, function () { date = d; later.value = ''; drawDays(); preview(); });
       }));
     }
     function drawChips() {
