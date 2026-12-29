@@ -6,7 +6,9 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1d4636">
 <title>중등2부 2학년 합반 관리</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
 <style>
   :root {
     color-scheme: light;
@@ -38,6 +40,7 @@
   .hero .label { color: var(--mint); font-size: 15px; }
   .hero .date { font-size: 38px; font-weight: 800; line-height: 1.15; letter-spacing: -.035em; margin: 2px 0 8px; }
   .hero .state { font-size: 16px; }
+  .hero .checking { margin-left: 10px; font-size: 14px; color: var(--mint); }
   .hero + .wrap { margin-top: -54px; }
 
   /* 그룹별 순번 */
@@ -151,7 +154,10 @@
   var ARROW = 'M4 12h15M13 6l6 6-6 6';
   var main = document.getElementById('main'), nav = document.getElementById('nav');
   var toast = document.getElementById('toast'), dialog = document.getElementById('dialog');
-  var tab = 'home', board = null, toastTimer, viewNo = 0;
+  var tab = 'home', toastTimer, viewNo = 0;
+  var FRESH_MS = 15000;
+  // epoch는 변경할 때마다 늘어난다. 변경 전에 보낸 조회가 늦게 도착하면 버린다.
+  var board = loadBoard(), boardAt = 0, epoch = 0, lists = {}, pending = {}, onBoard = null;
 
   // 모든 값은 텍스트 노드로 넣으므로 HTML로 해석되지 않는다.
   function h(tag, attrs) {
@@ -180,6 +186,38 @@
     clearTimeout(toastTimer);
     toast.textContent = text; toast.className = bad ? 'bad' : '';
     toastTimer = setTimeout(function () { toast.textContent = ''; }, 4500);
+  }
+
+  // 지난번 현황을 기기에 저장해 두었다가 다시 열 때 바로 보여준다. 오늘 날짜는 새로 계산한다.
+  function loadBoard() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('board-v1'));
+      if (saved) saved.today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      return saved;
+    } catch (e) { return null; }
+  }
+  function setBoard(d) {
+    board = d; boardAt = Date.now();
+    try { localStorage.setItem('board-v1', JSON.stringify(d)); } catch (e) {}
+  }
+  function changed(result) {
+    epoch++; lists = {}; pending = {};
+    if (result && result.board) setBoard(result.board); else { board = null; boardAt = 0; }
+  }
+  // 이력과 통계는 받은 결과를 기억하고, 같은 요청이 진행 중이면 함께 기다린다.
+  function fetchList(fn, filters) {
+    var key = fn + JSON.stringify(filters), started = epoch;
+    if (!pending[key]) {
+      var request = pending[key] = call(fn, filters).then(function (d) {
+        if (started === epoch) lists[key] = { at: Date.now(), data: d };
+        return d;
+      }).finally(function () { if (pending[key] === request) delete pending[key]; });
+    }
+    return pending[key];
+  }
+  function prefetch() {
+    fetchList('getHistory', { from: '', to: '', groupId: '', status: '' }).catch(function () {});
+    fetchList('getStats', { from: '', to: '' }).catch(function () {});
   }
 
   // 본문을 문자열로 보내야 Apps Script가 처리하지 못하는 사전 요청(preflight)이 생기지 않는다.
@@ -226,23 +264,27 @@
       return h('button', Object.assign({ onclick: function () { go(t[0]); } }, t[0] === tab ? { 'aria-current': 'page' } : {}), icon(t[2]), t[1]);
     }));
   }
-  // 이미 받은 현황이 있으면 바로 그리고, 홈은 뒤에서 최신 내용으로 바꾼다.
-  function go(next, fresh) {
-    tab = next;
+  // 가진 현황으로 바로 그리고, 오래됐으면 뒤에서 최신 내용으로 바꾼다.
+  function go(next) {
+    tab = next; onBoard = null;
     var no = ++viewNo, views = { home: home, new: register, history: history, stats: stats };
     drawNav();
     window.scrollTo(0, 0);
-    if (fresh) board = null;
     if (board) views[tab]();
     else show(h('div', { class: 'wrap', style: 'padding-top:20px' }, loading()));
-    if (board && tab !== 'home') return Promise.resolve();
+    if (board && Date.now() - boardAt < (tab === 'home' ? 3000 : FRESH_MS)) return Promise.resolve();
+    var started = epoch, first = !boardAt;
     return call('getDashboard').then(function (d) {
+      if (started !== epoch) return;
+      var before = board;
+      setBoard(d);
+      if (first) prefetch();
       if (no !== viewNo) return;
-      var changed = JSON.stringify(d) !== JSON.stringify(board);
-      board = d;
-      if (changed) views[tab]();
+      if (!before) views[tab]();
+      else if (tab === 'home') home();
+      else if (onBoard && JSON.stringify(before) !== JSON.stringify(d)) onBoard();
     }).catch(function (e) {
-      if (no !== viewNo) return;
+      if (no !== viewNo || started !== epoch) return;
       if (board) { say(e.message, true); return; }
       show(h('div', { class: 'wrap', style: 'padding-top:20px' }, h('div', { class: 'step' }, h('p', {}, e.message),
         h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: function () { go(tab); } }, '다시 시도')))));
@@ -261,7 +303,7 @@
       h('section', { class: 'hero' }, h('div', { class: 'wrap' },
         h('p', { class: 'label' }, (sunday === board.today ? '오늘 주일' : '다가오는 주일') + ', ' + weekText(sunday)),
         h('p', { class: 'date' }, dotDate(sunday)),
-        h('p', { class: 'state' }, state))),
+        h('p', { class: 'state' }, state, !boardAt && h('span', { class: 'checking' }, '최신 내용 확인 중')))),
       h('div', { class: 'wrap' },
         h('section', { class: 'turns', 'aria-label': '다음 담당 순서' }, board.groups.map(function (g) {
           return h('div', { class: 'turn ' + g.id }, h('p', { class: 'group' }, g.label), h('p', { class: 'muted', style: 'margin-top:6px' }, '다음 담당'),
@@ -317,8 +359,8 @@
     var rid = requestId(), error = h('p', { class: 'error', role: 'alert' });
     var ok = h('button', { class: 'btn primary', onclick: function () {
       ok.disabled = close.disabled = true; ok.textContent = '처리 중'; error.textContent = '';
-      action(rid).then(function () {
-        dialog.close(); say(title + ' 처리를 마쳤습니다.'); return go(tab, true);
+      action(rid).then(function (r) {
+        changed(r); dialog.close(); say(title + ' 처리를 마쳤습니다.'); return go(tab);
       }).catch(function (e) { error.textContent = e.message; ok.disabled = close.disabled = false; ok.textContent = button; });
     } }, button);
     var close = h('button', { class: 'btn', onclick: function () { dialog.close(); } }, '닫기');
@@ -329,8 +371,25 @@
   dialog.addEventListener('cancel', function (e) { if (dialog.querySelector('.primary:disabled')) e.preventDefault(); });
 
   // ---------- 불참 등록 ----------
+  // 서버의 planAssignment_와 같은 규칙으로 후보를 바로 계산한다. 저장할 때 서버가 다시 검증한다.
+  function planLocally(board, date, absent) {
+    var group = board.teachers.find(function (t) { return t.id === absent[0]; }).groupId;
+    var sameDay = board.scheduled.concat(board.recent).filter(function (m) { return m.date === date; });
+    var away = [], busy = [];
+    sameDay.forEach(function (m) { busy.push(m.assignee.id); m.absentees.forEach(function (t) { away.push(t.id); }); });
+    for (var i = 0; i < absent.length; i++) {
+      if (away.indexOf(absent[i]) !== -1) return { error: '해당 날짜에 이미 불참 등록된 교사입니다.' };
+      if (busy.indexOf(absent[i]) !== -1) return { error: '해당 날짜에 합반을 담당하는 교사입니다. 먼저 담당자를 바꾸세요.' };
+    }
+    var candidates = board.groups.find(function (g) { return g.id === group; }).queue.filter(function (t) {
+      return absent.concat(away, busy).indexOf(t.id) === -1;
+    });
+    var joinable = sameDay.filter(function (m) { return m.status === 'SCHEDULED' && m.groupId === group; });
+    if (!candidates.length && !joinable.length) return { error: '배정할 수 있는 교사가 없습니다.' };
+    return { candidates: candidates, joinable: joinable };
+  }
   function register() {
-    var sundays = upcomingSundays(), date = sundays[0], absent = [], previewNo = 0, rid = requestId();
+    var sundays = upcomingSundays(), date = sundays[0], absent = [], rid = requestId();
     var days = h('div', { class: 'tiles four' }), chips = h('div', {}), result = h('div', { 'aria-live': 'polite' });
     var later = h('select', { 'aria-label': '다른 일요일', onchange: function () { if (later.value) { date = later.value; drawDays(); preview(); } } },
       h('option', { value: '' }, '다른 일요일 선택'), sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); }));
@@ -354,15 +413,11 @@
       }));
     }
     function preview() {
-      var no = ++previewNo;
       rid = requestId();
       if (!absent.length) { result.replaceChildren(empty('불참 교사를 선택하면 담당 후보가 나옵니다.')); return; }
-      result.replaceChildren(loading()[0]);
-      call('previewAssignment', date, absent).then(function (p) {
-        if (no === previewNo) result.replaceChildren.apply(result, [p.candidates.length ? createForm(p) : '', joinForm(p)]);
-      }).catch(function (e) {
-        if (no === previewNo) result.replaceChildren(h('p', { class: 'note', style: 'margin-top:0' }, e.message));
-      });
+      var p = planLocally(board, date, absent);
+      if (p.error) result.replaceChildren(h('p', { class: 'note', style: 'margin-top:0' }, p.error));
+      else result.replaceChildren(p.candidates.length ? createForm(p) : '', joinForm(p));
     }
     function createForm(p) {
       var chosen = p.candidates[0].id, tiles = h('div', { class: 'tiles' });
@@ -392,9 +447,9 @@
       var controls = [].slice.call(main.querySelectorAll('button, select')).filter(function (b) { return !b.disabled; });
       controls.forEach(function (b) { b.disabled = true; });
       button.textContent = '처리 중';
-      action().then(function () {
-        say('불참을 등록했습니다.'); board = null;
-        return no === viewNo ? go('home', true) : go(tab, true);
+      action().then(function (r) {
+        changed(r); say('불참을 등록했습니다.');
+        return go(no === viewNo ? 'home' : tab);
       }).catch(function (e) { say(e.message, true); button.textContent = label; controls.forEach(function (b) { b.disabled = false; }); });
     }
 
@@ -402,19 +457,25 @@
       h('div', { class: 'step' }, h('h3', {}, '날짜'), days, later),
       h('div', { class: 'step' }, h('h3', {}, '불참 교사'), h('p', { class: 'muted', style: 'margin:-6px 0 12px' }, '같은 그룹에서 여러 명을 선택할 수 있습니다.'), chips), result));
     drawDays(); drawChips(); preview();
+    onBoard = function () { if (!main.querySelector('.cta:disabled')) preview(); };
   }
 
   // ---------- 이력, 통계 ----------
-  function filterView(title, extra, load) {
+  function filterView(title, extra, fn, filters, draw) {
     var from = h('input', { type: 'date', onchange: run }), to = h('input', { type: 'date', onchange: run });
     var out = h('div', { 'aria-live': 'polite' }), no = 0;
     extra.forEach(function (x) { x[1].addEventListener('change', run); });
+    function put(d) { out.replaceChildren.apply(out, draw(d)); }
     function run() {
-      var mine = ++no;
-      out.replaceChildren.apply(out, loading());
-      load({ from: from.value, to: to.value }).then(function (nodes) {
-        if (mine === no) out.replaceChildren.apply(out, nodes);
-      }).catch(function (e) { if (mine === no) out.replaceChildren(h('p', { class: 'note', style: 'margin-top:0' }, e.message)); });
+      var mine = ++no, f = filters(from.value, to.value), saved = lists[fn + JSON.stringify(f)];
+      if (saved) put(saved.data); else out.replaceChildren.apply(out, loading());
+      if (saved && Date.now() - saved.at < FRESH_MS) return;
+      fetchList(fn, f).then(function (d) {
+        if (mine === no && !(saved && JSON.stringify(saved.data) === JSON.stringify(d))) put(d);
+      }).catch(function (e) {
+        if (mine !== no) return;
+        if (saved) say(e.message, true); else out.replaceChildren(h('p', { class: 'note', style: 'margin-top:0' }, e.message));
+      });
     }
     show(h('div', { class: 'wrap' }, h('h2', { class: 'page' }, title),
       h('div', { class: 'filters' + (extra.length ? '' : ' two') }, extra.map(function (x) { return h('label', {}, x[0], x[1]); }),
@@ -424,25 +485,22 @@
   function history() {
     var group = h('select', {}, h('option', { value: '' }, '전체'), board.groups.map(function (g) { return h('option', { value: g.id }, g.label); }));
     var status = h('select', {}, h('option', { value: '' }, '전체'), Object.keys(STATUS).map(function (s) { return h('option', { value: s }, STATUS[s]); }));
-    filterView('이력', [['그룹', group], ['상태', status]], function (f) {
-      f.groupId = group.value; f.status = status.value;
-      return call('getHistory', f).then(function (d) {
-        if (!d.total) return [empty('조건에 맞는 합반이 없습니다.')];
-        return [h('p', { class: 'muted', style: 'margin-bottom:8px' }, '총 ' + d.total + '건' + (d.total > d.merges.length ? ' 중 최근 ' + d.merges.length + '건' : ''))].concat(d.merges.map(mergeCard));
-      });
+    filterView('이력', [['그룹', group], ['상태', status]], 'getHistory', function (from, to) {
+      return { from: from, to: to, groupId: group.value, status: status.value };
+    }, function (d) {
+      if (!d.total) return [empty('조건에 맞는 합반이 없습니다.')];
+      return [h('p', { class: 'muted', style: 'margin-bottom:8px' }, '총 ' + d.total + '건' + (d.total > d.merges.length ? ' 중 최근 ' + d.merges.length + '건' : ''))].concat(d.merges.map(mergeCard));
     });
   }
   function stats() {
-    filterView('통계', [], function (f) {
-      return call('getStats', f).then(function (groups) {
-        var max = Math.max.apply(null, [1].concat(groups.flatMap(function (g) { return g.teachers.map(function (t) { return t.count; }); })));
-        return groups.map(function (g) {
-          return h('section', { class: 'stat ' + g.id }, h('p', { class: 'group' }, g.label), h('p', { class: 'total' }, '합반 ' + g.total + '회'),
-            h('ul', {}, g.teachers.map(function (t) {
-              return h('li', {}, h('span', {}, person(t)), h('div', { class: 'bar' }, t.count > 0 && h('i', { style: 'width:' + t.count / max * 100 + '%' })),
-                h('span', { class: 'count' }, t.count + '회'), h('span', { class: 'last' }, t.lastDate ? '최근 ' + dateText(t.lastDate) : '담당 기록 없음'));
-            })));
-        });
+    filterView('통계', [], 'getStats', function (from, to) { return { from: from, to: to }; }, function (groups) {
+      var max = Math.max.apply(null, [1].concat(groups.flatMap(function (g) { return g.teachers.map(function (t) { return t.count; }); })));
+      return groups.map(function (g) {
+        return h('section', { class: 'stat ' + g.id }, h('p', { class: 'group' }, g.label), h('p', { class: 'total' }, '합반 ' + g.total + '회'),
+          h('ul', {}, g.teachers.map(function (t) {
+            return h('li', {}, h('span', {}, person(t)), h('div', { class: 'bar' }, t.count > 0 && h('i', { style: 'width:' + t.count / max * 100 + '%' })),
+              h('span', { class: 'count' }, t.count + '회'), h('span', { class: 'last' }, t.lastDate ? '최근 ' + dateText(t.lastDate) : '담당 기록 없음'));
+          })));
       });
     });
   }
