@@ -391,8 +391,8 @@
   function register() {
     var sundays = upcomingSundays(), date = sundays[0], absent = [], rid = requestId();
     var days = h('div', { class: 'tiles four' }), chips = h('div', {}), result = h('div', { 'aria-live': 'polite' });
-    var later = h('select', { 'aria-label': '다른 일요일', onchange: function () { if (later.value) { date = later.value; drawDays(); preview(); } } },
-      h('option', { value: '' }, '다른 일요일 선택'), sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); }));
+    var later = h('select', { 'aria-label': '다른 주일', onchange: function () { if (later.value) { date = later.value; drawDays(); preview(); } } },
+      h('option', { value: '' }, '다른 주일 선택'), sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); }));
 
     function drawDays() {
       days.replaceChildren.apply(days, sundays.slice(0, 4).map(function (d) {
