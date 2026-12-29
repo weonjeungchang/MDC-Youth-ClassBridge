@@ -252,12 +252,16 @@
   // ---------- 홈 ----------
   function home() {
     var sunday = upcomingSundays()[0];
-    var count = board.scheduled.filter(function (m) { return m.date === sunday; }).length;
+    var onSunday = function (m) { return m.date === sunday; };
+    var left = board.scheduled.filter(onSunday).length, done = board.recent.filter(onSunday).length;
+    var state = left && done ? '합반 ' + done + '건을 완료했고 ' + left + '건이 남았습니다'
+      : done ? '합반 ' + done + '건을 완료했습니다'
+      : left ? '합반이 ' + left + '건 있습니다' : '등록된 합반이 없습니다';
     show(
       h('section', { class: 'hero' }, h('div', { class: 'wrap' },
         h('p', { class: 'label' }, (sunday === board.today ? '오늘 주일' : '다가오는 주일') + ', ' + weekText(sunday)),
         h('p', { class: 'date' }, dotDate(sunday)),
-        h('p', { class: 'state' }, count ? '합반이 ' + count + '건 있습니다' : '등록된 합반이 없습니다'))),
+        h('p', { class: 'state' }, state))),
       h('div', { class: 'wrap' },
         h('section', { class: 'turns', 'aria-label': '다음 담당 순서' }, board.groups.map(function (g) {
           return h('div', { class: 'turn ' + g.id }, h('p', { class: 'group' }, g.label), h('p', { class: 'muted', style: 'margin-top:6px' }, '다음 담당'),
