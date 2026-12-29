@@ -217,13 +217,6 @@
     }
     return list;
   }
-  function remembered() { try { return localStorage.getItem('actor') || ''; } catch (e) { return ''; } }
-  function remember(id) { try { localStorage.setItem('actor', id); } catch (e) {} }
-  function actorSelect() {
-    var last = remembered();
-    return h('select', { 'aria-label': '처리자' }, h('option', { value: '' }, '본인 이름을 선택하세요'),
-      board.teachers.map(function (t) { return h('option', { value: t.id, selected: t.id === last }, person(t)); }));
-  }
   function tile(top, name, on, disabled, onclick) {
     return h('button', { type: 'button', class: 'tile', 'aria-pressed': String(on), disabled: disabled, onclick: onclick }, h('small', {}, top + ' '), name);
   }
@@ -304,30 +297,29 @@
   }
 
   function confirmChange(title, m, note, button, fn) {
-    openDialog(title, m, h('p', { class: 'muted', style: 'margin-top:12px' }, note), button, function (actor, rid) {
-      return call(fn, m.id, m.version, actor, rid);
+    openDialog(title, m, h('p', { class: 'muted', style: 'margin-top:12px' }, note), button, function (rid) {
+      return call(fn, m.id, m.version, rid);
     });
   }
   function reassign(m) {
     var select = h('select', {}, m.options.map(function (t, i) {
       return h('option', { value: t.id }, person(t) + (i === 0 ? ' (추천)' : '') + (t.id === m.assignee.id ? ' (현재)' : ''));
     }));
-    openDialog('담당 변경', m, h('label', {}, '새 담당 교사', select), '변경하기', function (actor, rid) {
-      return call('updateAssignment', { id: m.id, version: m.version, assigneeId: select.value }, actor, rid);
+    openDialog('담당 변경', m, h('label', {}, '새 담당 교사', select), '변경하기', function (rid) {
+      return call('updateAssignment', { id: m.id, version: m.version, assigneeId: select.value }, rid);
     });
   }
   function openDialog(title, m, body, button, action) {
-    var actor = actorSelect(), rid = requestId(), error = h('p', { class: 'error', role: 'alert' });
+    var rid = requestId(), error = h('p', { class: 'error', role: 'alert' });
     var ok = h('button', { class: 'btn primary', onclick: function () {
-      if (!actor.value) { error.textContent = '처리자를 선택하세요.'; actor.focus(); return; }
       ok.disabled = close.disabled = true; ok.textContent = '처리 중'; error.textContent = '';
-      action(actor.value, rid).then(function () {
-        remember(actor.value); dialog.close(); say(title + ' 처리를 마쳤습니다.'); return go(tab, true);
+      action(rid).then(function () {
+        dialog.close(); say(title + ' 처리를 마쳤습니다.'); return go(tab, true);
       }).catch(function (e) { error.textContent = e.message; ok.disabled = close.disabled = false; ok.textContent = button; });
     } }, button);
     var close = h('button', { class: 'btn', onclick: function () { dialog.close(); } }, '닫기');
     dialog.replaceChildren(h('h2', { id: 'dialog-title' }, title), h('p', { class: 'muted' }, dateText(m.date) + ' ' + m.groupLabel), swap(m), body,
-      h('label', {}, '처리자', actor), error, h('div', { class: 'actions' }, close, ok));
+      error, h('div', { class: 'actions' }, close, ok));
     dialog.showModal();
   }
   dialog.addEventListener('cancel', function (e) { if (dialog.querySelector('.primary:disabled')) e.preventDefault(); });
@@ -335,7 +327,7 @@
   // ---------- 불참 등록 ----------
   function register() {
     var sundays = upcomingSundays(), date = sundays[0], absent = [], previewNo = 0, rid = requestId();
-    var actor = actorSelect(), days = h('div', { class: 'tiles four' }), chips = h('div', {}), result = h('div', { 'aria-live': 'polite' });
+    var days = h('div', { class: 'tiles four' }), chips = h('div', {}), result = h('div', { 'aria-live': 'polite' });
     var later = h('select', { 'aria-label': '다른 일요일', onchange: function () { if (later.value) { date = later.value; drawDays(); preview(); } } },
       h('option', { value: '' }, '다른 일요일 선택'), sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); }));
 
@@ -377,30 +369,27 @@
       }
       draw();
       return h('div', {}, h('div', { class: 'step' }, h('h3', {}, '담당할 교사'), tiles),
-        h('div', { class: 'step' }, h('h3', {}, '처리자'), actor),
         h('button', { class: 'btn primary cta', style: 'margin-top:0', onclick: function (e) {
-          send(e.target, function (a) { return call('createMerge', { date: date, absentIds: absent, assigneeId: chosen }, a, rid); });
+          send(e.target, function () { return call('createMerge', { date: date, absentIds: absent, assigneeId: chosen }, rid); });
         } }, '등록하기'));
     }
     function joinForm(p) {
       if (!p.joinable.length) return '';
       return h('div', {}, h('h2', { class: 'title' }, '같은 날 예정된 합반'),
         !p.candidates.length && h('p', { class: 'note', style: 'margin:0 0 10px' }, '새로 담당할 교사가 없습니다. 아래 합반에 불참 반을 추가하세요.'),
-        !p.candidates.length && h('div', { class: 'step' }, h('h3', {}, '처리자'), actor),
         p.joinable.map(function (m) {
           return h('article', { class: 'merge ' + m.groupId }, swap(m), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: function (e) {
-            send(e.target, function (a) { return call('addAbsentees', m.id, m.version, absent, a, rid); });
+            send(e.target, function () { return call('addAbsentees', m.id, m.version, absent, rid); });
           } }, '이 합반에 추가')));
         }));
     }
     function send(button, action) {
-      if (!actor.value) { say('처리자를 선택하세요.', true); actor.focus(); return; }
       var label = button.textContent, no = viewNo;
       var controls = [].slice.call(main.querySelectorAll('button, select')).filter(function (b) { return !b.disabled; });
       controls.forEach(function (b) { b.disabled = true; });
       button.textContent = '처리 중';
-      action(actor.value).then(function () {
-        remember(actor.value); say('불참을 등록했습니다.'); board = null;
+      action().then(function () {
+        say('불참을 등록했습니다.'); board = null;
         return no === viewNo ? go('home', true) : go(tab, true);
       }).catch(function (e) { say(e.message, true); button.textContent = label; controls.forEach(function (b) { b.disabled = false; }); });
     }
