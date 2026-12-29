@@ -91,7 +91,7 @@
   .step h3 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
   .step .group { margin: 14px 0 7px; } .step h3 + .group { margin-top: 0; }
   .tiles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
-  .tiles.four { grid-template-columns: repeat(4, 1fr); margin-bottom: 8px; }
+  .tiles.four { grid-template-columns: 1fr 1fr; margin-bottom: 8px; }
   .tile { min-height: 60px; padding: 7px 4px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; font-size: 16px; font-weight: 700; line-height: 1.35; }
   .tile small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
   .tile[aria-pressed=true] { background: var(--green); border-color: var(--green); color: #fff; } .tile[aria-pressed=true] small { color: var(--mint); }
@@ -123,6 +123,7 @@
     nav button { flex-direction: row; min-height: 44px; padding: 8px 13px; border-radius: 10px; color: var(--mint); font-size: 15px; } nav svg { width: 19px; height: 19px; }
     nav button[aria-current=page] { background: rgba(255, 255, 255, .14); color: #fff; }
     main { padding-bottom: 60px; } .hero { padding-top: 26px; } .hero .date { font-size: 48px; }
+    .tiles.four { grid-template-columns: repeat(4, 1fr); }
     .turn { padding: 20px; } .turn .now { font-size: 31px; } .turns { gap: 14px; }
     .turn ol { display: flex; flex-wrap: wrap; gap: 4px 18px; }
     .filters { grid-template-columns: repeat(4, 1fr); } .filters.two { grid-template-columns: 1fr 1fr; }
@@ -195,9 +196,16 @@
 
   function person(t) { return t.classNo + '반 ' + t.name; }
   function people(list) { return list.map(person).join(', '); }
+  // 그 달의 몇 번째 일요일인지로 주를 센다. 일요일이 아닌 날짜는 빈 값이다.
+  function weekText(d) {
+    var p = d.split('-').map(Number);
+    if (new Date(d + 'T00:00:00Z').getUTCDay() !== 0) return '';
+    return p[1] + '월 ' + ['첫째', '둘째', '셋째', '넷째', '다섯째'][Math.ceil(p[2] / 7) - 1] + ' 주';
+  }
   function dateText(d) {
-    var p = d.split('-').map(Number), year = p[0] === Number(board.today.slice(0, 4)) ? '' : p[0] + '년 ';
-    return year + p[1] + '월 ' + p[2] + '일';
+    var p = d.split('-').map(Number), week = weekText(d);
+    var year = p[0] === Number(board.today.slice(0, 4)) ? '' : p[0] + '년 ';
+    return year + (week ? week + ' (' + p[2] + '일)' : p[1] + '월 ' + p[2] + '일');
   }
   // 오늘이 일요일이면 오늘부터, 아니면 다음 일요일부터 1년치.
   function upcomingSundays() {
@@ -254,8 +262,8 @@
     var count = board.scheduled.filter(function (m) { return m.date === sunday; }).length;
     show(
       h('section', { class: 'hero' }, h('div', { class: 'wrap' },
-        h('p', { class: 'label' }, sunday === board.today ? '오늘 주일' : '다가오는 주일'),
-        h('p', { class: 'date' }, dateText(sunday)),
+        h('p', { class: 'label' }, (sunday === board.today ? '오늘 주일' : '다가오는 주일') + ', ' + weekText(sunday)),
+        h('p', { class: 'date' }, Number(sunday.slice(5, 7)) + '월 ' + Number(sunday.slice(8)) + '일'),
         h('p', { class: 'state' }, count ? '합반이 ' + count + '건 있습니다' : '등록된 합반이 없습니다'))),
       h('div', { class: 'wrap' },
         h('section', { class: 'turns', 'aria-label': '다음 담당 순서' }, board.groups.map(function (g) {
@@ -333,8 +341,7 @@
 
     function drawDays() {
       days.replaceChildren.apply(days, sundays.slice(0, 4).map(function (d) {
-        var p = d.split('-').map(Number);
-        return tile(p[1] + '월', p[2] + '일', d === date, false, function () { date = d; later.value = ''; drawDays(); preview(); });
+        return tile(weekText(d), Number(d.slice(8)) + '일', d === date, false, function () { date = d; later.value = ''; drawDays(); preview(); });
       }));
     }
     function drawChips() {
