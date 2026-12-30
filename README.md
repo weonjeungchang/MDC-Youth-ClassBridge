@@ -54,11 +54,7 @@ git commit -am "변경 내용"
 git push
 ```
 
-화면(`index.html`)을 앱에 반영하려면 GitHub에서 `develop` → `main` Pull Request를 합치거나 아래 명령을 실행합니다. 1~2분 안에 반영됩니다. 원격 `main`은 지우지 마세요.
-
-```sh
-git push origin develop:main
-```
+`main` 반영은 담당자가 GitHub에서 `develop` → `main` Pull Request로 진행합니다. 합친 뒤 1~2분 안에 앱에 반영됩니다. `main`에 직접 푸시하지 말고, 원격 `main`은 지우지 마세요.
 
 `.env`, `.clasp.json`, `*.local.md`(시트 주소)는 Git에서 제외됩니다.
 
