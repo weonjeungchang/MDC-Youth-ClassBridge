@@ -47,7 +47,20 @@
 node --test tests/*.test.js
 ```
 
-화면(`index.html`)을 고친 뒤 커밋하고 푸시하면 1~2분 안에 반영됩니다. `.env`, `.clasp.json`, `*.local.md`(시트 주소)는 Git에서 제외됩니다.
+작업은 `develop` 브랜치에서 합니다. 앱은 원격 `main` 브랜치의 내용으로 열리므로 `develop`에만 푸시하면 반영되지 않습니다.
+
+```sh
+git commit -am "변경 내용"
+git push
+```
+
+화면(`index.html`)을 앱에 반영하려면 GitHub에서 `develop` → `main` Pull Request를 합치거나 아래 명령을 실행합니다. 1~2분 안에 반영됩니다. 원격 `main`은 지우지 마세요.
+
+```sh
+git push origin develop:main
+```
+
+`.env`, `.clasp.json`, `*.local.md`(시트 주소)는 Git에서 제외됩니다.
 
 서버(`src/`)를 고친 뒤에는 같은 배포를 업데이트합니다. `create-deployment`를 쓰면 서버 주소가 새로 생겨 화면의 `API_URL`도 바꿔야 합니다.
 
