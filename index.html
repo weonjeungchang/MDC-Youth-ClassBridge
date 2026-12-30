@@ -218,13 +218,13 @@
     }
     return pending[key];
   }
-  // 이력과 통계의 기본 기간은 올해 1월 1일부터 12월 31일까지다.
-  function thisYear() {
-    var year = board.today.slice(0, 4);
+  // 이력과 통계의 기본 기간은 다가오는 주일이 속한 연도의 1월 1일부터 12월 31일까지다.
+  function defaultYear() {
+    var year = upcomingSundays()[0].slice(0, 4);
     return { from: year + '-01-01', to: year + '-12-31' };
   }
   function prefetch() {
-    var range = thisYear();
+    var range = defaultYear();
     fetchList('getHistory', { from: range.from, to: range.to, groupId: '', status: '' }).catch(function () {});
     fetchList('getStats', { from: range.from, to: range.to }).catch(function () {});
   }
@@ -488,7 +488,7 @@
   function history() {
     var group = h('select', {}, h('option', { value: '' }, '전체'), board.groups.map(function (g) { return h('option', { value: g.id }, g.label); }));
     var status = h('select', {}, h('option', { value: '' }, '전체'), Object.keys(STATUS).map(function (s) { return h('option', { value: s }, STATUS[s]); }));
-    filterView('이력', [['그룹', group], ['상태', status]], thisYear(), 'getHistory', function (from, to) {
+    filterView('이력', [['그룹', group], ['상태', status]], defaultYear(), 'getHistory', function (from, to) {
       return { from: from, to: to, groupId: group.value, status: status.value };
     }, function (d) {
       if (!d.total) return [empty('조건에 맞는 합반이 없습니다.')];
@@ -496,7 +496,7 @@
     });
   }
   function stats() {
-    filterView('통계', [], thisYear(), 'getStats', function (from, to) { return { from: from, to: to }; }, function (groups) {
+    filterView('통계', [], defaultYear(), 'getStats', function (from, to) { return { from: from, to: to }; }, function (groups) {
       var max = Math.max.apply(null, [1].concat(groups.flatMap(function (g) { return g.teachers.map(function (t) { return t.count; }); })));
       return groups.map(function (g) {
         return h('section', { class: 'stat ' + g.id }, h('p', { class: 'group' }, g.label), h('p', { class: 'total' }, '합반 ' + g.total + '회'),
