@@ -47,6 +47,8 @@
 node --test tests/*.test.js
 ```
 
+화면(`index.html`)을 고친 뒤 커밋하고 푸시하면 1~2분 안에 반영됩니다. `.env`, `.clasp.json`, `*.local.md`(시트 주소)는 Git에서 제외됩니다.
+
 서버(`src/`)를 고친 뒤에는 같은 배포를 업데이트합니다. `create-deployment`를 쓰면 서버 주소가 새로 생겨 화면의 `API_URL`도 바꿔야 합니다.
 
 ```powershell

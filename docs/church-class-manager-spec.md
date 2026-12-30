@@ -143,7 +143,7 @@ G(여학생반), B(남학생반)는 독립적으로 순환한다. 초기 순번�
 ```text
 MDC-Youth-ClassBridge/
   README.md
-  index.html           # 화면 및 클라이언트 JS/CSS (개발 PC에서는 web/index.html)
+  index.html           # 화면 및 클라이언트 JS/CSS
   .gitignore
   .nojekyll            # GitHub Pages가 파일을 변환하지 않게 한다
   docs/                # 명세서, 안내 이미지
@@ -157,7 +157,7 @@ MDC-Youth-ClassBridge/
   tests/               # 배정 규칙, 서버 API, 화면 추천 테스트
 ```
 
-`.clasp.json`의 rootDir은 src로 지정한다. OAuth 토큰, 비밀값, `.env`, `.clasp.json`, 개인 설정은 저장소에 포함하지 않는다.
+`.clasp.json`의 rootDir은 src로 지정한다. OAuth 토큰, 비밀값, `.env`, `.clasp.json`, `*.local.md`(시트 주소), 개인 설정은 저장소에 포함하지 않는다.
 
 ## 9. 개발 및 배포 절차
 

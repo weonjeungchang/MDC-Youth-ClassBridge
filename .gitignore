@@ -1,4 +1,5 @@
 .env
-.clasprc.json
-node_modules/
 .clasp.json
+.clasprc.json
+*.local.md
+node_modules/
