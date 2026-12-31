@@ -282,16 +282,22 @@
     if (board) views[tab]();
     else show(h('div', { class: 'wrap', style: 'padding-top:20px' }, loading()));
     if (board && Date.now() - boardAt < (tab === 'home' ? 3000 : FRESH_MS)) return Promise.resolve();
+    return refresh();
+  }
+  // 현황을 새로 받아 지금 화면에 반영한다. 화면에서 고르던 내용은 유지한다.
+  function refresh() {
+    var no = viewNo, views = { home: home, new: register, history: history, stats: stats };
     var started = epoch, first = !boardAt;
     return call('getDashboard').then(function (d) {
       if (started !== epoch) return;
-      var before = board;
+      var before = board, different = JSON.stringify(before) !== JSON.stringify(d);
       setBoard(d);
+      if (different) Object.keys(lists).forEach(function (k) { lists[k].at = 0; });
       if (first) prefetch();
       if (no !== viewNo) return;
       if (!before) views[tab]();
       else if (tab === 'home') home();
-      else if (onBoard && JSON.stringify(before) !== JSON.stringify(d)) onBoard();
+      else if (onBoard && different) onBoard();
     }).catch(function (e) {
       if (no !== viewNo || started !== epoch) return;
       if (board) { say(e.message, true); return; }
@@ -299,6 +305,11 @@
         h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: function () { go(tab); } }, '다시 시도')))));
     });
   }
+
+  // 앱을 켜 둔 채 나갔다가 돌아오면 최신 내용을 불러온다.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && board && Date.now() - boardAt >= FRESH_MS) refresh();
+  });
 
   // ---------- 홈 ----------
   function home() {
@@ -393,13 +404,18 @@
   }
   function register() {
     var sundays = upcomingSundays(), date = sundays[0], absent = [], rid = requestId();
+    // picked는 직접 고른 담당자, chosen은 지금 선택된 담당자다.
+    var picked = null, chosen = null, sending = false;
     var days = h('div', { class: 'tiles four' }), chips = h('div', {}), result = h('div', { 'aria-live': 'polite' });
-    var later = h('select', { 'aria-label': '다른 주일', onchange: function () { if (later.value) { date = later.value; drawDays(); preview(); } } },
-      h('option', { value: '' }, '다른 주일 선택'), sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); }));
+    var later = h('select', { 'aria-label': '다른 주일', onchange: function () { if (later.value) { date = later.value; picked = null; drawDays(); preview(); } } });
 
+    function drawLater() {
+      later.replaceChildren.apply(later, [h('option', { value: '' }, '다른 주일 선택')].concat(sundays.slice(4).map(function (d) { return h('option', { value: d }, dateText(d)); })));
+      later.value = sundays.indexOf(date) > 3 ? date : '';
+    }
     function drawDays() {
       days.replaceChildren.apply(days, sundays.slice(0, 4).map(function (d) {
-        return tile(weekText(d), dotDate(d), d === date, false, function () { date = d; later.value = ''; drawDays(); preview(); });
+        return tile(weekText(d), dotDate(d), d === date, false, function () { date = d; later.value = ''; picked = null; drawDays(); preview(); });
       }));
     }
     function drawChips() {
@@ -410,23 +426,25 @@
             var on = absent.indexOf(t.id) !== -1;
             return tile(t.classNo + '반', t.name, on, !!group && group !== g.id, function () {
               absent = on ? absent.filter(function (x) { return x !== t.id; }) : absent.concat(t.id);
+              picked = null;
               drawChips(); preview();
             });
           })));
       }));
     }
     function preview() {
-      rid = requestId();
+      rid = requestId(); chosen = null;
       if (!absent.length) { result.replaceChildren(empty('불참 교사를 선택하면 담당 후보가 나옵니다.')); return; }
       var p = planLocally(board, date, absent);
       if (p.error) result.replaceChildren(h('p', { class: 'note', style: 'margin-top:0' }, p.error));
       else result.replaceChildren(p.candidates.length ? createForm(p) : '', joinForm(p));
     }
     function createForm(p) {
-      var chosen = p.candidates[0].id, tiles = h('div', { class: 'tiles' });
+      var tiles = h('div', { class: 'tiles' });
+      chosen = p.candidates.some(function (t) { return t.id === picked; }) ? picked : p.candidates[0].id;
       function draw() {
         tiles.replaceChildren.apply(tiles, p.candidates.map(function (t, i) {
-          return tile(t.classNo + '반' + (i === 0 ? ' 추천' : ''), t.name, t.id === chosen, false, function () { chosen = t.id; draw(); });
+          return tile(t.classNo + '반' + (i === 0 ? ' 추천' : ''), t.name, t.id === chosen, false, function () { chosen = picked = t.id; draw(); });
         }));
       }
       draw();
@@ -447,20 +465,29 @@
     }
     function send(button, action) {
       var label = button.textContent, no = viewNo;
+      sending = true;
       var controls = [].slice.call(main.querySelectorAll('button, select')).filter(function (b) { return !b.disabled; });
       controls.forEach(function (b) { b.disabled = true; });
       button.textContent = '처리 중';
       action().then(function (r) {
         changed(r); say('불참을 등록했습니다.');
         return go(no === viewNo ? 'home' : tab);
-      }).catch(function (e) { say(e.message, true); button.textContent = label; controls.forEach(function (b) { b.disabled = false; }); });
+      }).catch(function (e) { sending = false; say(e.message, true); button.textContent = label; controls.forEach(function (b) { b.disabled = false; }); });
     }
 
     show(h('div', { class: 'wrap' }, h('h2', { class: 'page' }, '불참 등록'),
       h('div', { class: 'step' }, h('h3', {}, '날짜'), days, later),
       h('div', { class: 'step' }, h('h3', {}, '불참 교사'), h('p', { class: 'muted', style: 'margin:-6px 0 12px' }, '같은 그룹에서 여러 명을 선택할 수 있습니다.'), chips), result));
-    drawDays(); drawChips(); preview();
-    onBoard = function () { if (!main.querySelector('.cta:disabled')) preview(); };
+    drawLater(); drawDays(); drawChips(); preview();
+    onBoard = function () {
+      if (sending) return;
+      var oldDate = date, oldChosen = chosen;
+      sundays = upcomingSundays();
+      if (sundays.indexOf(date) === -1) { date = sundays[0]; picked = null; }
+      drawLater(); drawDays(); preview();
+      if (date !== oldDate) say('등록 시간이 지나 날짜가 바뀌었습니다. 다시 확인하세요.', true);
+      else if (oldChosen && chosen !== oldChosen) say('현황이 바뀌어 담당 교사가 달라졌습니다. 다시 확인하세요.', true);
+    };
   }
 
   // ---------- 이력, 통계 ----------
@@ -483,6 +510,7 @@
     show(h('div', { class: 'wrap' }, h('h2', { class: 'page' }, title),
       h('div', { class: 'filters' + (extra.length ? '' : ' two') }, extra.map(function (x) { return h('label', {}, x[0], x[1]); }),
         h('label', {}, '시작일', from), h('label', {}, '종료일', to)), out));
+    onBoard = run;
     run();
   }
   function history() {

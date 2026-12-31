@@ -258,15 +258,7 @@ function planFor_(state, date, absentIds) {
 
 /** 이 일정이 없다고 보았을 때의 담당 후보. 첫 번째가 현재 추천이다. */
 function reassignOptions_(state, merge) {
-  var candidates = function (merges) {
-    return activeOnly_(state, listCandidates_(
-      state.queues[merge.groupId], merge.groupId, merge.date, merge.absentIds, merges));
-  };
-  var others = state.merges.filter(function (m) { return m.id !== merge.id; });
-  var available = candidates(others);
-  // 재검토 표시와 같은 기준으로 추천하도록 먼저 등록된 일정만 순서에 반영한다.
-  return candidates(others.filter(function (m) { return m.createdAt < merge.createdAt; }))
-    .filter(function (id) { return available.indexOf(id) !== -1; });
+  return activeOnly_(state, listReassignable_(state.queues[merge.groupId], merge, state.merges));
 }
 
 function findMerge_(state, id, version) {
@@ -309,7 +301,7 @@ function mergeView_(state, m) {
   if (m.status === 'SCHEDULED') {
     var options = reassignOptions_(state, m);
     view.options = options.map(function (id) { return teacherView_(state, id); });
-    view.needsReview = m.assignMode === 'AUTO' && options[0] !== m.assigneeId;
+    view.needsReview = needsReview_(m, options);
   }
   return view;
 }

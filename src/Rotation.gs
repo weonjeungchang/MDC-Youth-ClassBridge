@@ -108,16 +108,21 @@ function replayQueue_(initialQueue, groupId, merges) {
     .reduce(function (q, m) { return moveToBack_(q, m.assigneeId); }, initialQueue.slice());
 }
 
-/** 자동 배정된 예정 일정의 담당자가 현재 추천과 다른지 확인한다. */
-function needsReview_(queue, merge, merges) {
-  if (merge.status !== 'SCHEDULED' || merge.assignMode === 'MANUAL') return false;
-  // 나중에 등록된 일정은 이 일정의 추천에 영향을 주지 않는다.
-  var earlier = merges.filter(function (m) {
-    return m.id !== merge.id && m.createdAt < merge.createdAt;
-  });
-  var candidates = listCandidates_(
-    queue, merge.groupId, merge.date, merge.absentIds, earlier);
-  return candidates[0] !== merge.assigneeId;
+/** 이 일정이 없다고 보았을 때 담당할 수 있는 교사. 첫 번째가 현재 추천이다. */
+function listReassignable_(queue, merge, merges) {
+  var candidates = function (list) {
+    return listCandidates_(queue, merge.groupId, merge.date, merge.absentIds, list);
+  };
+  var others = merges.filter(function (m) { return m.id !== merge.id; });
+  var available = candidates(others);
+  // 나중에 등록된 일정은 이 일정의 추천 순서에 영향을 주지 않는다.
+  return candidates(others.filter(function (m) { return m.createdAt < merge.createdAt; }))
+    .filter(function (id) { return available.indexOf(id) !== -1; });
+}
+
+/** 자동 배정된 예정 일정의 담당자가 현재 추천(options의 첫 번째)과 다른지 확인한다. */
+function needsReview_(merge, options) {
+  return merge.status === 'SCHEDULED' && merge.assignMode === 'AUTO' && options[0] !== merge.assigneeId;
 }
 
 function activeOnDate_(merges, date) {

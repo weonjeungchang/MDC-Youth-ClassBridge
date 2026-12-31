@@ -5,7 +5,11 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/Rotation.gs'), 'utf8');
 const R = new Function(`${source}
-return { moveToBack_, planAssignment_, autoComplete_, replayQueue_, needsReview_ };`)();
+return { moveToBack_, planAssignment_, autoComplete_, replayQueue_, listReassignable_, needsReview_ };`)();
+
+function review(queue, m, merges) {
+  return R.needsReview_(m, R.listReassignable_(queue, m, merges));
+}
 
 const G = ['T01', 'T02', 'T03'];
 const B = ['T04', 'T05', 'T06', 'T07'];
@@ -85,12 +89,12 @@ test('정정 후 날짜가 아닌 완료 순서대로 큐를 재생한다', () =
 test('정상 완료에는 재검토가 없고 앞 일정이 취소되면 표시한다', () => {
   const a = merge({ groupId: 'B', absentIds: ['T04'], assigneeId: 'T05' });
   const b = merge({ groupId: 'B', absentIds: ['T04'], assigneeId: 'T06', date: '2027-01-10' });
-  assert.equal(R.needsReview_(B, b, [a, b]), false);
+  assert.equal(review(B, b, [a, b]), false);
 
   const done = { ...a, status: 'COMPLETED', completedSeq: 1 };
-  assert.equal(R.needsReview_(R.moveToBack_(B, 'T05'), b, [done, b]), false);
+  assert.equal(review(R.moveToBack_(B, 'T05'), b, [done, b]), false);
 
   const cancelled = { ...a, status: 'CANCELLED' };
-  assert.equal(R.needsReview_(B, b, [cancelled, b]), true);
-  assert.equal(R.needsReview_(B, { ...b, assignMode: 'MANUAL' }, [cancelled, b]), false);
+  assert.equal(review(B, b, [cancelled, b]), true);
+  assert.equal(review(B, { ...b, assignMode: 'MANUAL' }, [cancelled, b]), false);
 });
